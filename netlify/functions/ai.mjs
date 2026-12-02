@@ -1,7 +1,8 @@
-// StudySpark AI - secure AI backend. The API key lives only in Netlify environment variables.
+// StudySpark AI - secure AI backend. Netlify AI Gateway supplies the Anthropic credentials automatically.
+import Anthropic from '@anthropic-ai/sdk';
 import { getStore } from '@netlify/blobs';
 
-const KEY = process.env.ANTHROPIC_API_KEY;
+const anthropic = new Anthropic();
 const MODEL = process.env.MODEL || 'claude-haiku-5-5';
 const DAILY = Number(process.env.DAILY_LIMIT) || 40;
 const json = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { 'Content-Type': 'application/json' } });
@@ -20,14 +21,8 @@ const PA = {
 };
 
 async function ask(messages, { system, max = 2000 } = {}) {
-  const r = await fetch('https://api.anthropic.com/v1/messages', {
-    method: 'POST',
-    headers: { 'x-api-key': KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-    body: JSON.stringify({ model: MODEL, max_tokens: max, system, messages })
-  });
-  const j = await r.json();
-  if (!r.ok) throw new Error(j.error?.message || 'AI error');
-  return j.content.filter(b => b.type === 'text').map(b => b.text).join('');
+  const r = await anthropic.messages.create({ model: MODEL, max_tokens: max, ...(system ? { system } : {}), messages });
+  return r.content.filter(b => b.type === 'text').map(b => b.text).join('');
 }
 async function askJson(prompt) {
   const t = await ask([{ role: 'user', content: prompt }], { max: 3000 });
@@ -37,7 +32,6 @@ async function askJson(prompt) {
 
 export default async (req, context) => {
   if (req.method !== 'POST') return json({ error: 'Use POST' }, 405);
-  if (!KEY) return json({ error: 'The AI is not set up yet: the API key is missing on the server.' }, 500);
 
   // Fair-use limit per visitor per day, so nobody can run up your bill.
   try {
